@@ -167,73 +167,93 @@ get_las <- function(las_file = src_las) {
 }
 
 # Raster data
-## Prepare DSM by filling missing values and smoothing
-if (is.null(dsm_m3m) && is.null(dsm_m4t)) {
-  stop("Both DSM M3M and DSM M4T files are missing. Cannot proceed.")
-}
-
-dir.create(dir_data, recursive = TRUE, showWarnings = FALSE)
-dir.create(dir_rst, recursive = TRUE, showWarnings = FALSE)
-
-if (!file.exists(file.path(dir_data, "dsm_p2r.tif")) || recompute) {
-  get_las()
-  lidR::rasterize_canopy(
-    las_clipped,
-    res = dsm_l2,
-    algorithm = lidR::p2r()
-  ) %>%
-    terra::writeRaster(
-      filename = file.path(dir_data, "dsm_p2r.tif"),
-      overwrite = TRUE
-    )
-  cat(
-    "\nPoint cloud rasterised. Wrote to:",
-    file.path(dir_data, "dsm_p2r.tif")
-    )
-}
-
-if (!file.exists(file.path(dir_data, "dsm_filled.tif")) || recompute) {
-  cat("\nFilling missing values in DSM...")
-  if (!is.null(dsm_m3m) && !is.null(dsm_m4t)) {
-    gap_fill <- median(dsm_m3m, dsm_m4t, dsm_l2, na.rm = TRUE)
-  } else if (!is.null(dsm_m4t)) {
-    gap_fill <- median(dsm_m4t, dsm_l2, na.rm = TRUE)
-  } else if (!is.null(dsm_m3m)) {
-    gap_fill <- median(dsm_m3m, dsm_l2, na.rm = TRUE)
-  } else {
-    stop("Both DSM M3M and DSM M4T files are missing. Cannot fill gaps.")
+if (FALSE) {
+  ## Prepare DSM by filling missing values and smoothing
+  if (is.null(dsm_m3m) && is.null(dsm_m4t)) {
+    stop("Both DSM M3M and DSM M4T files are missing. Cannot proceed.")
   }
-
-  terra::rast(file.path(dir_data, "dsm_p2r.tif")) %>%
-    terra::cover(
-      gap_fill,
-      filename = file.path(dir_data, "dsm_filled.tif"),
+  
+  dir.create(dir_data, recursive = TRUE, showWarnings = FALSE)
+  dir.create(dir_rst, recursive = TRUE, showWarnings = FALSE)
+  
+  f_dsmp2r <- file.path(dir_data, "dsm_p2r.tif")
+  if (!file.exists(f_dsmp2r) || recompute) {
+    get_las()
+    lidR::rasterize_canopy(
+      las_clipped,
+      res = dsm_l2,
+      algorithm = lidR::p2r()
+    ) %>%
+      terra::writeRaster(
+        filename = f_dsmp2r,
+        overwrite = TRUE
+      )
+    cat("\nPoint cloud rasterised. Wrote to:", f_dsmp2r)
+  }
+  
+  if (!file.exists(file.path(dir_data, "dsm_filled.tif")) || recompute) {
+    cat("\nFilling missing values in DSM...")
+    if (!is.null(dsm_m3m) && !is.null(dsm_m4t)) {
+      gap_fill <- median(dsm_m3m, dsm_m4t, dsm_l2, na.rm = TRUE)
+    } else if (!is.null(dsm_m4t)) {
+      gap_fill <- median(dsm_m4t, dsm_l2, na.rm = TRUE)
+    } else if (!is.null(dsm_m3m)) {
+      gap_fill <- median(dsm_m3m, dsm_l2, na.rm = TRUE)
+    } else {
+      stop("Both DSM M3M and DSM M4T files are missing. Cannot fill gaps.")
+    }
+  
+    terra::rast(f_dsmp2r) %>%
+      terra::cover(
+        gap_fill,
+        filename = file.path(dir_data, "dsm_filled.tif"),
+        overwrite = TRUE
+      )
+    cat(
+      "\nDSM filling completed. Wrote to:",
+      file.path(dir_data, "dsm_filled.tif")
+      )
+  }
+  
+  if (!file.exists(file.path(dir_data, "dsm_smooth.tif")) || recompute) {
+    cat("\nSmoothing DSM...")
+    terra::focal(
+      terra::rast(file.path(dir_data, "dsm_filled.tif")),
+      w = 3,
+      fun = "mean",
+      na.rm = TRUE,
+      filename = file.path(dir_data, "dsm_smooth.tif"),
       overwrite = TRUE
     )
-  cat(
-    "\nDSM filling completed. Wrote to:",
-    file.path(dir_data, "dsm_filled.tif")
-    )
+    cat(
+      "\nDSM smoothing completed. Wrote to:",
+      file.path(dir_data, "dsm_smooth.tif")
+      )
+  }
+  
+  # Load final DSM
+  dsm <- terra::rast(file.path(dir_data, "dsm_smooth.tif"))
+} else {
+  f_lspikefree <- file.path(dir_data, "dsm_lspikefree.tif")
+  if (!file.exists(f_lspikefree) || recompute) {
+    get_las()
+    lidR::rasterize_canopy(
+      las_clipped,
+      res = dsm_l2,
+      algorithm = lidR::lspikefree( # default values, but explicit
+        slope = 1.96, intercept = 1.42, height_buffer = 0.5
+        )
+    ) %>%
+      terra::writeRaster(
+        filename = f_lspikefree,
+        overwrite = TRUE
+      )
+    cat("\nPoint cloud rasterised. Wrote to:", f_lspikefree)
+  }
+  
+  # Load final DSM
+  dsm <- terra::rast(f_lspikefree)
 }
-
-if (!file.exists(file.path(dir_data, "dsm_smooth.tif")) || recompute) {
-  cat("\nSmoothing DSM...")
-  terra::focal(
-    terra::rast(file.path(dir_data, "dsm_filled.tif")),
-    w = 3,
-    fun = "mean",
-    na.rm = TRUE,
-    filename = file.path(dir_data, "dsm_smooth.tif"),
-    overwrite = TRUE
-  )
-  cat(
-    "\nDSM smoothing completed. Wrote to:",
-    file.path(dir_data, "dsm_smooth.tif")
-    )
-}
-
-# Load final DSM
-dsm <- terra::rast(file.path(dir_data, "dsm_smooth.tif"))
 
 #>---------------------------------------------------------------------<
 #> Compute metrics
